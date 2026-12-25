@@ -29,7 +29,7 @@ jobs:
       - name: Install the built wheel and test that copy
         run: |
           pip install "$(ls dist/*.whl)[test]"
-          mkdir /tmp/t && cp -r tests /tmp/t/ && cd /tmp/t
+          mkdir /tmp/t && cp -r tests examples /tmp/t/ && cd /tmp/t
           python -c "import roboforge; assert 'site-packages' in roboforge.__file__, roboforge.__file__"
           pytest -q
           roboforge template arm -o arm.json && roboforge check arm.json && roboforge export arm.json -o out
