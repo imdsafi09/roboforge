@@ -1,6 +1,7 @@
 __pycache__/
 *.egg-info/
 .venv/
-build/
-dist/
+# only at the top: the bundled three.js has a build folder too
+/build/
+/dist/
 .pytest_cache/

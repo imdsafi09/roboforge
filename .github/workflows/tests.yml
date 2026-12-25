@@ -11,8 +11,8 @@ jobs:
         python: ["3.10", "3.13"]
         part: ["catalog", "not catalog"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with: { python-version: "${{ matrix.python }}" }
       - run: sudo apt-get update && sudo apt-get install -y libgl1 libxrender1 libegl1
       - run: pip install -e .[test]
@@ -26,7 +26,7 @@ jobs:
         os: [ubuntu-22.04, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: bash install.sh --yes
       - name: use the installed app
         run: |
@@ -50,7 +50,7 @@ jobs:
     defaults:
       run: { shell: powershell }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Yes
       - name: use the installed app
         run: |

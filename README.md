@@ -5,7 +5,7 @@ AI-assisted parametric CAD for robots. Give it a **photo, sketch or description*
 properties. You then edit it in a browser CAD editor, check it in MuJoCo, and export a simulation-ready
 **URDF, SDF (Gazebo Sim), MJCF (MuJoCo)** and **STEP** package.
 
-![The RoboForge editor with a differential-drive robot](docs/editor.jpg)
+![The RoboForge editor with a differential-drive robot](https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/editor.jpg)
 
 ## What it does
 
@@ -45,7 +45,14 @@ bash install.sh
 This adds an app-menu entry and the `roboforge` command. Uninstall with
 `bash ~/.local/share/roboforge/uninstall.sh`.
 
-**With pip, in your own environment:** `pip install .`
+**With pip, in your own environment** (Python 3.10-3.14):
+
+```
+pip install roboforge-studio
+roboforge serve
+```
+
+On a Linux machine without a desktop, the CAD kernel also needs `sudo apt install libgl1 libegl1 libxrender1`.
 
 ## Run
 
@@ -99,4 +106,4 @@ pytest
 
 ## Licence
 
-MIT. The bundled [three.js](https://threejs.org) files are also MIT (see `roboforge/web/vendor/three/LICENSE`).
+MIT. The bundled [three.js](https://threejs.org) files are also MIT (see their [licence](https://github.com/imdsafi09/roboforge/blob/main/roboforge/web/vendor/three/LICENSE)).

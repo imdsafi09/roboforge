@@ -1,0 +1,56 @@
+name: release
+# Push a tag like v0.1.0 and this builds roboforge-studio and uploads it to PyPI.
+# Uses PyPI trusted publishing, so no token is stored anywhere.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:  # run by hand; a version already on PyPI is skipped
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Versions must agree
+        run: |
+          v=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          grep -q "__version__ = \"$v\"" roboforge/__init__.py || { echo "::error::roboforge/__init__.py is not $v"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            test "v$v" = "$GITHUB_REF_NAME" || { echo "::error::tag $GITHUB_REF_NAME but pyproject says $v"; exit 1; }
+          fi
+      - run: sudo apt-get update && sudo apt-get install -y libgl1 libegl1 libxrender1
+      - run: pip install build twine
+      - run: python -m build
+      - run: twine check --strict dist/*
+      - name: Install the built wheel and test that copy
+        run: |
+          pip install "$(ls dist/*.whl)[test]"
+          mkdir /tmp/t && cp -r tests /tmp/t/ && cd /tmp/t
+          python -c "import roboforge; assert 'site-packages' in roboforge.__file__, roboforge.__file__"
+          pytest -q
+          roboforge template arm -o arm.json && roboforge check arm.json && roboforge export arm.json -o out
+      - uses: actions/upload-artifact@v5
+        with:
+          name: dist
+          path: dist/
+
+  pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/roboforge-studio/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true

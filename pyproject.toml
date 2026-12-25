@@ -10,6 +10,19 @@ readme = "README.md"
 requires-python = ">=3.10,<3.15"
 license = "MIT"
 license-files = ["LICENSE", "roboforge/web/vendor/three/LICENSE"]
+authors = [{ name = "Muhammad Imad" }]
+keywords = ["robotics", "cad", "urdf", "sdf", "mjcf", "step", "ros2", "mujoco", "gazebo", "cadquery"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Web Environment",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Topic :: Multimedia :: Graphics :: 3D Modeling",
+  "Topic :: Scientific/Engineering",
+]
 dependencies = [
   "cadquery>=2.5",
   "numpy",
@@ -19,6 +32,10 @@ dependencies = [
   "uvicorn[standard]",
   "trimesh",
 ]
+
+[project.urls]
+Homepage = "https://github.com/imdsafi09/roboforge"
+Issues = "https://github.com/imdsafi09/roboforge/issues"
 
 [project.optional-dependencies]
 test = ["pytest", "httpx"]
