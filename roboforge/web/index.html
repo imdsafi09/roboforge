@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RoboForge Studio</title>
+<link rel="icon" type="image/png" href="/static/icon.png">
+<link rel="stylesheet" href="/static/style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "/static/vendor/three/build/three.module.js",
+  "three/addons/": "/static/vendor/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header id="topbar">
+  <div class="brand"><svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 2 3 7v10l9 5 9-5V7l-9-5zm0 2.3 6.8 3.8L12 11.9 5.2 8.1 12 4.3zM5 9.8l6 3.4v6.6l-6-3.4V9.8zm8 10v-6.6l6-3.4v6.6l-6 3.4z"/></svg>RoboForge <span>Studio</span></div>
+  <div class="group">
+    <button data-act="new" title="New model">New</button>
+    <button data-act="open" title="Open .json model">Open</button>
+    <button data-act="save" title="Save model (Ctrl+S)">Save</button>
+    <button data-act="undo" title="Undo (Ctrl+Z)">↶</button>
+    <button data-act="redo" title="Redo (Ctrl+Y)">↷</button>
+  </div>
+  <div class="group">
+    <select id="viewMode" title="Display mode">
+      <option value="shaded_edges">Shaded + edges</option>
+      <option value="shaded">Shaded</option>
+      <option value="wire">Wireframe</option>
+      <option value="xray">X-ray</option>
+    </select>
+    <label class="tog"><input type="checkbox" id="showFrames">Frames</label>
+    <label class="tog"><input type="checkbox" id="showAxes" checked>Joint axes</label>
+    <label class="tog"><input type="checkbox" id="showCom">COM</label>
+    <label class="tog"><input type="checkbox" id="showCol">Collision</label>
+    <label class="tog"><input type="checkbox" id="showSensors" checked>Sensors</label>
+  </div>
+  <div class="group right">
+    <span id="aiStatus" class="pill">AI: checking…</span>
+    <button class="primary" data-act="export">Export ▾</button>
+  </div>
+  <input type="file" id="fileOpen" accept=".json" hidden>
+</header>
+
+<main id="layout">
+  <aside id="left">
+    <nav class="tabs" data-tabs="left">
+      <button class="on" data-tab="create">AI Create</button>
+      <button data-tab="templates">Templates</button>
+      <button data-tab="parts">Parts</button>
+    </nav>
+    <section class="tab on" id="tab-create">
+      <div class="seg" id="aiMode">
+        <button class="on" data-mode="new">New robot</button>
+        <button data-mode="edit">Modify current</button>
+      </div>
+      <textarea id="aiPrompt" rows="6" placeholder="Describe a robot or part, e.g.&#10;• 6-axis collaborative arm, 0.9 m reach, 5 kg payload, with parallel gripper&#10;• Warehouse AMR 800x600 mm with lidar and depth camera&#10;• 12-DOF quadruped like a robot dog, 60 cm body&#10;• Make the forearm 100 mm longer and add a wrist camera"></textarea>
+      <div id="drop" class="drop">
+        <div>Drop photos, sketches or drawings here<br><small>or click to choose · several views help</small></div>
+        <input type="file" id="imgInput" accept="image/*" multiple hidden>
+      </div>
+      <div id="thumbs"></div>
+      <div class="row">
+        <label>Effort <select id="aiEffort"><option value="medium">Fast</option><option value="high" selected>Thorough</option><option value="xhigh">Maximum</option></select></label>
+        <label class="tog"><input type="checkbox" id="aiOffline">Offline</label>
+        <button class="primary grow" id="aiGo">Generate 3D model</button>
+      </div>
+      <div id="aiLog" class="log"></div>
+      <p class="hint">Photos become a parametric reconstruction from the part catalog (real CAD solids with joints, masses and motors), not a scanned mesh. Check dimensions before you build.</p>
+    </section>
+    <section class="tab" id="tab-templates"><div id="tplList"></div></section>
+    <section class="tab" id="tab-parts">
+      <p class="hint">Adds to the selected link. Select a link or part first.</p>
+      <input id="partSearch" placeholder="Search parts…">
+      <div id="partList"></div>
+    </section>
+  </aside>
+
+  <section id="center">
+    <div id="viewport"></div>
+    <div id="vtools">
+      <div class="seg" id="gizmo">
+        <button class="on" data-g="select" title="Select (Q)">⬚</button>
+        <button data-g="translate" title="Move (W)">✥</button>
+        <button data-g="rotate" title="Rotate (E)">⟳</button>
+        <button data-g="measure" title="Measure (M)">📏</button>
+      </div>
+      <div class="seg">
+        <button data-view="iso">Iso</button><button data-view="front">Front</button>
+        <button data-view="right">Right</button><button data-view="top">Top</button>
+        <button data-view="fit" title="Fit (F)">Fit</button>
+      </div>
+      <div class="seg"><button id="snapBtn" title="Snap moves to 5 mm / 15°">Snap</button></div>
+    </div>
+    <div id="busy" hidden><div class="spin"></div><span>Building geometry…</span></div>
+    <div id="measureOut" hidden></div>
+    <footer id="statusbar"><span id="stSel">Nothing selected</span><span id="stModel"></span></footer>
+
+    <div id="bottom">
+      <nav class="tabs" data-tabs="bottom">
+        <button class="on" data-tab="joints">Joints</button>
+        <button data-tab="sim">Simulation</button>
+        <button data-tab="issues">Issues <b id="issueCount"></b></button>
+        <button data-tab="code">Code</button>
+        <button class="collapse" id="bottomToggle" title="Collapse">▾</button>
+      </nav>
+      <section class="tab on" id="tab-joints">
+        <div class="row"><button id="qZero">Zero pose</button><button id="qRandom">Random pose</button><button id="qAnimate">Animate</button>
+          <button id="wsBtn">Show workspace</button></div>
+        <div id="sliders"></div>
+      </section>
+      <section class="tab" id="tab-sim">
+        <div class="row">
+          <button class="primary" id="simCheck">Run physics check</button>
+          <button id="simHold">Simulate: hold pose</button>
+          <button id="simSweep">Simulate: joint sweep</button>
+          <button id="sizeBtn" title="Size motors for worst-case gravity load">Auto-size motors</button>
+          <label>Payload kg <input id="payload" type="number" value="1" step="0.1" style="width:60px"></label>
+        </div>
+        <div class="row" id="playRow" hidden>
+          <button id="playBtn">⏸</button><input type="range" id="playT" min="0" max="100" value="0" class="grow"><span id="playLbl">0.00 s</span>
+          <button id="playStop">Exit playback</button>
+        </div>
+        <div id="simReport"></div>
+      </section>
+      <section class="tab" id="tab-issues"><div id="issues"></div></section>
+      <section class="tab" id="tab-code">
+        <div class="row">
+          <div class="seg" id="codeFmt"><button class="on" data-f="urdf">URDF</button><button data-f="sdf">SDF</button><button data-f="mjcf">MJCF</button><button data-f="json">JSON</button></div>
+          <button id="codeCopy">Copy</button>
+        </div>
+        <pre id="code"></pre>
+      </section>
+    </div>
+  </section>
+
+  <aside id="right">
+    <div class="panel-h">Model tree <span class="spacer"></span>
+      <button id="addLink" title="Add child link + joint to selection">+ Link</button>
+      <button id="addSensor" title="Add sensor">+ Sensor</button></div>
+    <div id="tree"></div>
+    <div class="panel-h">Properties</div>
+    <div id="inspector"></div>
+  </aside>
+</main>
+
+<div id="modal" hidden><div class="card" id="modalCard"></div></div>
+<div id="toast" hidden></div>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

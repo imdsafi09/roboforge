@@ -1,0 +1,71 @@
+name: tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13"]
+        part: ["catalog", "not catalog"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ matrix.python }}" }
+      - run: sudo apt-get update && sudo apt-get install -y libgl1 libxrender1 libegl1
+      - run: pip install -e .[test]
+      - run: pytest -q -k "${{ matrix.part }}"
+
+  # run the real installers on clean machines, use the result, then uninstall
+  install-ubuntu:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash install.sh --yes
+      - name: use the installed app
+        run: |
+          R="$HOME/.local/bin/roboforge"
+          "$R" --version
+          "$R" template diff_drive -o r.json
+          "$R" check r.json
+          "$R" serve --no-browser --port 8790 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:8790/api/status && break; sleep 1; done
+          curl -sf http://127.0.0.1:8790/ | grep -q RoboForge
+          test -f "$HOME/.local/share/applications/roboforge-studio.desktop"
+      - name: uninstall
+        run: |
+          bash "$HOME/.local/share/roboforge/uninstall.sh" --yes
+          test ! -e "$HOME/.local/share/roboforge"
+          test ! -e "$HOME/.local/bin/roboforge"
+          test ! -e "$HOME/.local/share/applications/roboforge-studio.desktop"
+
+  install-windows:
+    runs-on: windows-latest
+    defaults:
+      run: { shell: powershell }
+    steps:
+      - uses: actions/checkout@v4
+      - run: powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Yes
+      - name: use the installed app
+        run: |
+          $ErrorActionPreference = "Stop"
+          $r = "$env:LOCALAPPDATA\Programs\RoboForge\bin\roboforge.cmd"
+          & $r --version
+          & $r template diff_drive -o r.json
+          & $r check r.json
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Test-Path "$([Environment]::GetFolderPath('Programs'))\RoboForge Studio.lnk")) { throw "no Start Menu shortcut" }
+      - name: uninstall
+        run: |
+          $ErrorActionPreference = "Stop"
+          $d = "$env:LOCALAPPDATA\Programs\RoboForge"
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$d\uninstall.ps1" -Yes
+          if (Test-Path $d) { throw "install folder still there" }
+          if ([Environment]::GetEnvironmentVariable("Path", "User") -match "RoboForge") { throw "still on PATH" }
+          if (Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\RoboForgeStudio") { throw "still registered" }

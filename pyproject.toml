@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "roboforge-studio"
+version = "0.1.0"
+description = "AI-assisted parametric robot CAD: photo or description to a real B-rep model, exported to URDF, SDF, MJCF and STEP"
+readme = "README.md"
+requires-python = ">=3.10,<3.15"
+license = "MIT"
+license-files = ["LICENSE", "roboforge/web/vendor/three/LICENSE"]
+dependencies = [
+  "cadquery>=2.5",
+  "numpy",
+  "mujoco>=3.1",
+  "anthropic>=1.0",
+  "fastapi",
+  "uvicorn[standard]",
+  "trimesh",
+]
+
+[project.optional-dependencies]
+test = ["pytest", "httpx"]
+
+[project.scripts]
+roboforge = "roboforge.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["roboforge*"]
+
+[tool.setuptools.package-data]
+roboforge = ["web/*", "web/vendor/**/*"]
