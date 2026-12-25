@@ -10,12 +10,14 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$InstallDir = $PSScriptRoot,
+    [string]$InstallDir = "",
     [switch]$RemoveSettings,
     [switch]$Yes
 )
 $ErrorActionPreference = "Stop"
 $AppName = "RoboForge Studio"
+# not a param default: Windows PowerShell 5.1 leaves $PSScriptRoot empty there when run with -File
+if (-not $InstallDir) { $InstallDir = $PSScriptRoot }
 
 $manifest = Join-Path $InstallDir "install.json"
 if (-not (Test-Path (Join-Path $InstallDir "venv")) -and -not (Test-Path $manifest)) {
@@ -40,7 +42,7 @@ if ($running) {
 
 # shortcuts
 $shortcuts = @()
-if ($info -and $info.shortcuts) { $shortcuts = @($info.shortcuts) }
+if ($info) { $shortcuts = @($info.shortcuts | Where-Object { $_ }) }
 else {
     $shortcuts = @((Join-Path ([Environment]::GetFolderPath("Programs")) "$AppName.lnk"),
                    (Join-Path ([Environment]::GetFolderPath("Desktop")) "$AppName.lnk"))
