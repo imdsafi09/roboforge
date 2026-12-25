@@ -291,7 +291,11 @@ def b_enclosure(p):
     if p.get("open_top", False):
         wp = wp.faces(">Z").shell(-wall)
     else:
-        wp = cq.Workplane().add(solid(wp)).cut(cq.Workplane().add(box(x - 2 * wall, y - 2 * wall, z - 2 * wall)))
+        cavity = cq.Workplane().box(x - 2 * wall, y - 2 * wall, z - 2 * wall)
+        inner = min(cr, min(x, y) / 2 - 0.1) - wall  # rounded with the outside, or the cavity cuts through the corners
+        if cr > 0.05 and inner > 0.05:
+            cavity = cavity.edges("|Z").fillet(inner)
+        wp = cq.Workplane().add(solid(wp)).cut(cavity)
     return solid(wp)
 
 

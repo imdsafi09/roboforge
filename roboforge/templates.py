@@ -80,9 +80,16 @@ def nice_effort(t: float) -> float:
 
 # ------------------------------------------------------------ actuator sizing
 
+SPIN_UP = 0.25  # s from standstill to a joint's velocity limit
+
+
 def size_actuators(model: dict, payload: float = 0.0, safety: float = 2.0, samples: int = 300,
                    only_unset: bool = False, seed: int = 0) -> dict:
-    """Set each fixed-base joint's effort to cover worst-case gravity load (+payload at leaf links) x safety."""
+    """Set each fixed-base joint's effort from its worst case over random poses, payload at the leaf links included.
+
+    The motor must cover gravity x safety, and gravity plus the torque that takes the joint to its top speed in SPIN_UP
+    seconds. The second part is what sizes joints that carry no weight, such as the vertical base axis of an arm.
+    """
     from .geometry import link_inertial
     model = normalize(model)
     if model["base"] != "fixed":
@@ -119,16 +126,24 @@ def size_actuators(model: dict, payload: float = 0.0, safety: float = 2.0, sampl
             Jf = parent @ origin_matrix(j["origin"])
             a = Jf[:3, :3] @ np.asarray(j["axis"])
             p0 = Jf[:3, 3]
-            tau = 0.0
+            tau = inertia = 0.0
             for n in sub[j["name"]]:
                 mi = inert[n]["mass"] + (payload if n in leaves else 0.0)
                 c = P[n][:3, :3] @ np.asarray(inert[n]["com"]) + P[n][:3, 3]
                 f = mi * gvec
+                if j["type"] == "prismatic":
+                    inertia += mi
+                else:
+                    ixx, iyy, izz, ixy, ixz, iyz = inert[n]["inertia"]
+                    al = P[n][:3, :3].T @ a
+                    inertia += float(al @ np.array([[ixx, ixy, ixz], [ixy, iyy, iyz], [ixz, iyz, izz]]) @ al)
+                    inertia += mi * float(np.sum(np.cross(a, c - p0) ** 2))
                 tau += float(np.dot(f, a)) if j["type"] == "prismatic" else float(np.dot(np.cross(c - p0, f), a))
-            worst[j["name"]] = max(worst[j["name"]], abs(tau))
+            speed_up = inertia * j["limits"]["velocity"] / SPIN_UP
+            worst[j["name"]] = max(worst[j["name"]], abs(tau) * safety, abs(tau) + speed_up)
     for j in model["joints"]:
         if j["name"] in worst and not j.get("mimic"):
-            need = nice_effort(max(worst[j["name"]] * safety, 0.2))
+            need = nice_effort(max(worst[j["name"]], 0.2))
             if not only_unset or j["limits"]["effort"] <= 0:
                 j["limits"]["effort"] = need
     return model
@@ -206,33 +221,36 @@ def servo_arm(dof: int = 5, reach: float = 0.3, gripper: bool = True, name: str 
     b.part("base_link", "enclosure", {"size": [0.07, 0.07, 0.045], "wall": 0.002, "corner_radius": 0.008}, (0, 0, 0.0345))
     b.part("base_link", "servo", {"model": "standard"}, (0, 0, 0.057), (0, 0, 0), label="base servo")
     b.link("turntable", "pla_orange")
-    b.part("turntable", "cylinder", {"radius": 0.035, "length": 0.006}, (0, 0, 0.012))
+    # each servo horn touches the part it turns: base horn under the turntable, shoulder horn on the right bar,
+    # elbow horn on the forearm bar, wrist horn on the bracket
+    b.part("turntable", "cylinder", {"radius": 0.035, "length": 0.008}, (0, 0, 0.011))
     b.part("turntable", "u_bracket", {"inner_width": 0.044, "depth": 0.03, "height": 0.045, "thickness": 0.003}, (0, 0, 0.015))
-    b.part("turntable", "servo", {"model": "standard"}, (0.0235, 0, 0.045), (0, -PI / 2, 0), label="shoulder servo")
+    b.part("turntable", "servo", {"model": "standard"}, (0.021, 0, 0.045), (0, PI / 2, 0), label="shoulder servo", material="motor")
     b.joint("base_yaw", "revolute", "base_link", "turntable", (0, 0, 0.057), axis=(0, 0, 1), lower=-PI / 2, upper=PI / 2, velocity=5.0)
     b.link("upper_arm", "pla")
     b.part("upper_arm", "link_bar", {"length": L2 + 0.03, "width": 0.03, "thickness": 0.004, "lightening_slot": True}, (0.03, 0, L2 / 2), (0, -PI / 2, 0))
     b.part("upper_arm", "link_bar", {"length": L2 + 0.03, "width": 0.03, "thickness": 0.004, "lightening_slot": True}, (-0.03, 0, L2 / 2), (0, -PI / 2, 0))
-    b.part("upper_arm", "servo", {"model": "standard"}, (0.0235, 0, L2), (0, -PI / 2, 0), label="elbow servo")
+    b.part("upper_arm", "cylinder", {"radius": 0.005, "length": 0.012}, (-0.028, 0, 0), (0, PI / 2, 0), label="shoulder pivot pin", collision="none")
+    b.part("upper_arm", "servo", {"model": "standard"}, (-0.009, 0, L2), (0, -PI / 2, 0), label="elbow servo", material="motor")
     b.joint("shoulder", "revolute", "turntable", "upper_arm", (0, 0, 0.045), axis=(1, 0, 0), lower=-1.6, upper=1.6, velocity=5.0)
     b.link("forearm", "pla")
-    b.part("forearm", "link_bar", {"length": L3 + 0.02, "width": 0.026, "thickness": 0.004, "lightening_slot": True}, (0.006, 0, L3 / 2), (0, -PI / 2, 0))
-    b.part("forearm", "servo", {"model": "micro_9g"}, (0.0, 0, L3), (0, 0, 0), label="wrist servo", collision="none")
+    b.part("forearm", "link_bar", {"length": L3 + 0.026, "width": 0.026, "thickness": 0.004, "lightening_slot": True}, (-0.0175, 0, L3 / 2), (0, -PI / 2, 0))
+    b.part("forearm", "servo", {"model": "micro_9g"}, (0.007, 0, L3), (PI, -PI / 2, 0), label="wrist servo", collision="none", material="motor")
     b.joint("elbow", "revolute", "upper_arm", "forearm", (0, 0, L2), axis=(1, 0, 0), lower=-2.4, upper=2.4, velocity=5.0)
-    last = "forearm"
+    last, mount = "forearm", (0, 0, L3 + 0.0125)
     if dof >= 4:
         b.link("wrist", "pla")
-        b.part("wrist", "u_bracket", {"inner_width": 0.025, "depth": 0.02, "height": 0.025, "thickness": 0.002}, (0, 0, 0.004))
+        b.part("wrist", "u_bracket", {"inner_width": 0.033, "depth": 0.02, "height": 0.028, "thickness": 0.002}, (-0.004, 0, 0.018), (PI, 0, 0))
         b.joint("wrist_pitch", "revolute", "forearm", "wrist", (0, 0, L3), axis=(1, 0, 0), lower=-1.6, upper=1.6, velocity=6.0)
-        last = "wrist"
+        last, mount = "wrist", (0, 0, 0.018)
     if dof >= 5:
+        b.part("wrist", "servo", {"model": "micro_9g"}, (0, 0, 0.0405), (0, 0, 0), label="roll servo", collision="none", material="motor")
         b.link("wrist_roll", "pla")
-        b.part("wrist_roll", "servo", {"model": "micro_9g"}, (0, 0, 0.0), (0, 0, 0), collision="none")
         b.part("wrist_roll", "plate", {"size": [0.04, 0.03], "thickness": 0.003, "holes_x": 0}, (0, 0, 0.007))
-        b.joint("wrist_roll_joint", "revolute", "wrist", "wrist_roll", (0, 0, 0.03), axis=(0, 0, 1), lower=-PI / 2, upper=PI / 2, velocity=6.0)
-        last = "wrist_roll"
+        b.joint("wrist_roll_joint", "revolute", "wrist", "wrist_roll", (0, 0, 0.0405), axis=(0, 0, 1), lower=-PI / 2, upper=PI / 2, velocity=6.0)
+        last, mount = "wrist_roll", (0, 0, 0.0085)
     if gripper:
-        add_parallel_gripper(b, last, (0, 0, 0.009), size=0.045, stroke=0.02, material="pla")
+        add_parallel_gripper(b, last, mount, size=0.045, stroke=0.02, material="pla")
     return size_actuators(b.done(), payload=0.1, safety=1.6)
 
 
@@ -275,11 +293,11 @@ def scara(reach: float = 0.5, stroke: float = 0.2, name: str = "scara_robot") ->
     b.part("arm2", "rounded_box", {"size": [d * 0.9, d * 0.9, d * 0.9], "radius": d * 0.15}, (a2, 0, d * 0.5 + d * 0.45))
     b.joint("joint2", "revolute", "arm1", "arm2", (a1, 0, d * 1.05), axis=(0, 0, 1), lower=-2.6, upper=2.6, velocity=4.0)
     b.link("quill", "stainless_steel")
-    b.part("quill", "lead_screw", {"diameter": 0.016, "length": stroke + d}, (0, 0, (stroke + d) / 2 - stroke))
+    b.part("quill", "lead_screw", {"diameter": 0.016, "length": 1.9 * stroke + 0.9 * d}, (0, 0, (0.9 * d - 0.1 * stroke) / 2), label="quill shaft")  # long enough to stay in the housing at full stroke
     b.part("quill", "cylinder", {"radius": 0.025, "length": 0.012}, (0, 0, -stroke - 0.006))
     b.joint("joint3", "prismatic", "arm2", "quill", (a2, 0, 0.0), axis=(0, 0, 1), lower=-0.0, upper=stroke * 0.9, velocity=0.5)
     b.link("tool", "aluminum_anodized_black")
-    b.part("tool", "suction_cup", {"diameter": 0.03, "height": 0.03}, (0, 0, -0.03), (PI, 0, 0))
+    b.part("tool", "suction_cup", {"diameter": 0.03, "height": 0.03}, (0, 0, 0), (PI, 0, 0))
     b.joint("joint4", "revolute", "quill", "tool", (0, 0, -stroke - 0.012), axis=(0, 0, 1), lower=-2 * PI, upper=2 * PI, velocity=6.0)
     m = size_actuators(b.done(), payload=1.0, safety=2.0)
     for j in m["joints"]:
@@ -291,27 +309,30 @@ def scara(reach: float = 0.5, stroke: float = 0.2, name: str = "scara_robot") ->
 def gantry(size=(0.6, 0.5, 0.3), name: str = "gantry_robot") -> dict:
     X, Y, Z = size
     b = B(name, "fixed", f"Cartesian gantry {X:.2f} x {Y:.2f} x {Z:.2f} m")
-    h = Z + 0.15
+    h = max(Z + 0.15, 1.8 * Z + 0.03)  # the tool stays above the floor at full stroke
     b.link("frame", "aluminum_6061")
     for sx in (1, -1):
         for sy in (1, -1):
             b.part("frame", "tslot_extrusion", {"series": "2020", "length": h}, (sx * X / 2, sy * (Y / 2 + 0.04), h / 2))
         b.part("frame", "tslot_extrusion", {"series": "2040", "length": Y + 0.1}, (sx * X / 2, 0, h + 0.01), (PI / 2, 0, 0))
         b.part("frame", "linear_rail", {"length": Y, "width": 0.012, "height": 0.008}, (sx * X / 2, 0, h + 0.025), (0, 0, PI / 2))
+    for sy in (1, -1):
+        b.part("frame", "tslot_extrusion", {"series": "2020", "length": X}, (0, sy * (Y / 2 + 0.04), 0.03), (0, PI / 2, 0), label="cross member")
     b.link("y_carriage", "aluminum_anodized_black")
-    b.part("y_carriage", "tslot_extrusion", {"series": "2040", "length": X + 0.06}, (0, 0, 0.035), (0, PI / 2, 0))
+    b.part("y_carriage", "tslot_extrusion", {"series": "2040", "length": X + 0.06}, (0, 0, 0.035), (PI / 2, 0, PI / 2))
     for sx in (1, -1):
         b.part("y_carriage", "linear_carriage", {"length": 0.045, "width": 0.027, "height": 0.012}, (sx * X / 2, 0, 0.006), (0, 0, PI / 2))
+        b.part("y_carriage", "box", {"size": [0.04, 0.04, 0.014]}, (sx * X / 2, 0, 0.0185), label="riser block")
     b.part("y_carriage", "linear_rail", {"length": X, "width": 0.012, "height": 0.008}, (0, -0.024, 0.035), (PI / 2, 0, 0))
     b.part("y_carriage", "stepper", {"size": "nema17", "length": 0.04}, (X / 2 + 0.03, 0, 0.06), material="motor")
     b.joint("axis_y", "prismatic", "frame", "y_carriage", (0, 0, h + 0.029), axis=(0, 1, 0), lower=-Y / 2 + 0.04, upper=Y / 2 - 0.04, velocity=0.5)
     b.link("x_carriage", "aluminum_anodized_red")
     b.part("x_carriage", "plate", {"size": [0.08, 0.1], "thickness": 0.006}, (0, -0.03, 0.035), (PI / 2, 0, 0))
-    b.part("x_carriage", "stepper", {"size": "nema17", "length": 0.04}, (0, -0.06, 0.12), material="motor")
+    b.part("x_carriage", "stepper", {"size": "nema17", "length": 0.04}, (0.04, -0.054, 0.085), material="motor")
     b.joint("axis_x", "prismatic", "y_carriage", "x_carriage", (0, 0, 0), axis=(1, 0, 0), lower=-X / 2 + 0.06, upper=X / 2 - 0.06, velocity=0.5)
     b.link("z_slide", "aluminum_6061")
-    b.part("z_slide", "square_tube", {"size": [0.03, 0.03], "wall": 0.002, "length": Z + 0.05}, (0, -0.05, -(Z + 0.05) / 2 + 0.06))
-    b.part("z_slide", "cylinder", {"radius": 0.012, "length": 0.04}, (0, -0.05, -Z - 0.01), label="spindle / tool")
+    b.part("z_slide", "square_tube", {"size": [0.03, 0.03], "wall": 0.002, "length": 1.8 * Z}, (0, -0.048, 0.01 - 0.1 * Z))  # still held by the carriage at full stroke
+    b.part("z_slide", "cylinder", {"radius": 0.0135, "length": 0.04}, (0, -0.048, -Z - 0.005), label="spindle / tool")
     b.joint("axis_z", "prismatic", "x_carriage", "z_slide", (0, 0, 0), axis=(0, 0, 1), lower=-Z * 0.8, upper=0.0, velocity=0.3)
     return size_actuators(b.done(), payload=0.5, safety=2.5)
 
@@ -474,6 +495,8 @@ def hexapod(radius=0.15, leg_length=0.25, name="hexapod_robot") -> dict:
     b.part("body", "extrude_profile", {"points": hexpts, "height": 0.006}, (0, 0, -0.025))
     b.part("body", "pcb", {"size": [0.085, 0.056]}, (0, 0, 0.03), material="fr4_pcb", collision="none")
     b.part("body", "battery_pack", {"size": [0.1, 0.035, 0.03]}, (0, 0, 0), material="battery", collision="none")
+    for a in np.linspace(0, 2 * PI, 6, endpoint=False):
+        b.part("body", "cylinder", {"radius": 0.004, "length": 0.05}, (0.6 * Rb * math.cos(a), 0.6 * Rb * math.sin(a), 0), label="standoff", collision="none")
     b.sensor("imu", "imu", "body", (0, 0, 0))
     for k, a in enumerate(np.linspace(0, 2 * PI, 6, endpoint=False) + PI / 6):
         n = f"leg{k}"
@@ -488,7 +511,7 @@ def hexapod(radius=0.15, leg_length=0.25, name="hexapod_robot") -> dict:
         b.part(f"{n}_femur", "servo", {"model": "standard"}, (femur, 0.0, 0), (PI / 2, 0, 0), material="motor", collision="none")
         b.joint(f"{n}_femur_joint", "revolute", f"{n}_coxa", f"{n}_femur", (coxa, 0, 0), axis=(0, -1, 0), lower=-1.4, upper=1.4, effort=2.5, velocity=6)
         b.link(f"{n}_tibia", "pla")
-        b.part(f"{n}_tibia", "link_bar", {"length": tibia, "width": 0.018, "thickness": 0.004}, (0, 0.02, -tibia / 2 + 0.01), (PI / 2, PI / 2, 0))
+        b.part(f"{n}_tibia", "link_bar", {"length": tibia + 0.005, "width": 0.018, "thickness": 0.004}, (0, 0.02, -tibia / 2 + 0.0075), (PI / 2, PI / 2, 0))
         b.part(f"{n}_tibia", "foot_pad", {"radius": 0.01, "height": 0.015}, (0, 0.02, -tibia + 0.005), (PI, 0, 0), material="rubber", friction=1.2)
         b.joint(f"{n}_tibia_joint", "revolute", f"{n}_femur", f"{n}_tibia", (femur, 0, 0), axis=(0, -1, 0), lower=-1.6, upper=1.2, effort=2.5, velocity=6)
     return b.done()
@@ -508,10 +531,12 @@ def humanoid(height=1.2, name="humanoid_robot") -> dict:
     b.link("torso", "polycarbonate")
     b.part("torso", "enclosure", {"size": [torso_d, torso_w, torso_h], "wall": 0.004 * s, "corner_radius": 0.04 * s}, (0, 0, torso_h / 2 + 0.02 * s))
     b.part("torso", "battery_pack", {"size": [torso_d * 0.5, torso_w * 0.6, torso_h * 0.4]}, (0, 0, torso_h * 0.4), material="battery", collision="none")
+    b.part("torso", "actuator_module", {"diameter": 0.1 * s, "length": 0.026 * s}, (0, 0, 0.011 * s), material="motor", collision="none", label="waist motor")
     b.joint("waist_yaw", "revolute", "pelvis", "torso", (0, 0, 0.05 * s), axis=(0, 0, 1), lower=-1.0, upper=1.0, effort=nice_effort(60 * s ** 3), velocity=4)
     b.link("head", "polycarbonate")
     b.part("head", "rounded_box", {"size": [0.14 * s, 0.13 * s, 0.14 * s], "radius": 0.05 * s}, (0, 0, 0.09 * s))
     b.part("head", "camera", {"size": [0.025, 0.09, 0.025]}, (0.07 * s, 0, 0.1 * s))
+    b.part("head", "cylinder", {"radius": 0.028 * s, "length": 0.036 * s}, (0, 0, 0.006 * s), material="aluminum_6061", collision="none", label="neck")
     b.joint("neck_yaw", "revolute", "torso", "head", (0, 0, torso_h + 0.03 * s), axis=(0, 0, 1), lower=-1.4, upper=1.4, effort=nice_effort(5 * s ** 3), velocity=4)
     b.sensor("head_camera", "depth_camera", "head", (0.083 * s + 0.013, 0, 0.1 * s))
     b.sensor("imu", "imu", "pelvis", (0, 0, 0))
@@ -520,15 +545,17 @@ def humanoid(height=1.2, name="humanoid_robot") -> dict:
         # arm: shoulder pitch, shoulder roll, elbow
         b.link(f"{p}_shoulder", "aluminum_6061")
         b.part(f"{p}_shoulder", "actuator_module", {"diameter": d, "length": d * 0.6}, (0, sy * d * 0.3, 0), (PI / 2, 0, 0), material="motor")
-        b.joint(f"{p}_shoulder_pitch", "revolute", "torso", f"{p}_shoulder", (0, sy * (torso_w / 2 + 0.01 * s), torso_h - 0.04 * s), axis=(0, 1, 0),
+        b.joint(f"{p}_shoulder_pitch", "revolute", "torso", f"{p}_shoulder", (0, sy * torso_w / 2, torso_h - 0.04 * s), axis=(0, 1, 0),
                 lower=-PI, upper=PI / 2, effort=nice_effort(25 * s ** 3), velocity=5)
         b.link(f"{p}_upper_arm", "aluminum_anodized_blue")
         b.part(f"{p}_upper_arm", "capsule", {"radius": d * 0.42, "length": ua}, (0, 0, -ua / 2))
+        b.part(f"{p}_upper_arm", "sphere", {"radius": d * 0.42}, (0, 0, 0), collision="none", label="shoulder ball")
         b.joint(f"{p}_shoulder_roll", "revolute", f"{p}_shoulder", f"{p}_upper_arm", (0, sy * d * 0.75, 0), axis=(1, 0, 0),
                 lower=-0.2 if sy > 0 else -2.5, upper=2.5 if sy > 0 else 0.2, effort=nice_effort(20 * s ** 3), velocity=5)
         b.link(f"{p}_forearm", "aluminum_anodized_blue")
         b.part(f"{p}_forearm", "capsule", {"radius": d * 0.36, "length": fa}, (0, 0, -fa / 2))
         b.part(f"{p}_forearm", "sphere", {"radius": d * 0.45}, (0, 0, -fa), label="hand")
+        b.part(f"{p}_forearm", "cylinder", {"radius": d * 0.36, "length": d * 0.7}, (0, 0, 0), (PI / 2, 0, 0), material="motor", collision="none", label="elbow motor")
         b.joint(f"{p}_elbow", "revolute", f"{p}_upper_arm", f"{p}_forearm", (0, 0, -ua), axis=(0, 1, 0), lower=-2.4, upper=0.0, effort=nice_effort(12 * s ** 3), velocity=6)
         # leg: hip yaw, roll, pitch, knee, ankle pitch, ankle roll
         b.link(f"{p}_hip_yaw_link", "aluminum_6061")
@@ -545,6 +572,7 @@ def humanoid(height=1.2, name="humanoid_robot") -> dict:
                 effort=nice_effort(100 * s ** 3), velocity=6)
         b.link(f"{p}_shin", "aluminum_anodized_black")
         b.part(f"{p}_shin", "capsule", {"radius": d * 0.42, "length": shin}, (0, 0, -shin / 2))
+        b.part(f"{p}_shin", "cylinder", {"radius": d * 0.45, "length": d * 0.9}, (0, 0, 0), (PI / 2, 0, 0), material="motor", collision="none", label="knee motor")
         b.joint(f"{p}_knee", "revolute", f"{p}_thigh", f"{p}_shin", (0, 0, -thigh), axis=(0, 1, 0), lower=0.0, upper=2.4,
                 effort=nice_effort(120 * s ** 3), velocity=8)
         b.link(f"{p}_ankle", "aluminum_6061")
@@ -572,9 +600,9 @@ def quadcopter(arm_span=0.45, prop_diameter=0.254, name="quadcopter") -> dict:
     for k in range(4):
         a = PI / 4 + k * PI / 2
         b.part("base_link", "cylinder", {"radius": 0.003, "length": 0.037}, (0.12 * S * math.cos(a), 0.12 * S * math.sin(a), 0.03), material="aluminum_anodized_red", collision="none")
-    b.part("base_link", "battery_pack", {"size": [S * 0.3, S * 0.09, 0.03]}, (0, 0, 0.07), material="battery")
+    b.part("base_link", "battery_pack", {"size": [S * 0.3, S * 0.09, 0.03]}, (0, 0, 0.0665), material="battery")
     b.part("base_link", "pcb", {"size": [0.036, 0.036], "thickness": 0.0016}, (0, 0, 0.025), material="fr4_pcb", collision="none", label="flight controller")
-    b.part("base_link", "camera", {"size": [0.02, 0.035, 0.02], "lenses": 1, "lens_radius": 0.006}, (S * 0.17, 0, 0.03))
+    b.part("base_link", "camera", {"size": [0.02, 0.035, 0.02], "lenses": 1, "lens_radius": 0.006}, (S * 0.17, 0, 0.022))
     for k, (sx, sy) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1))):
         a = math.atan2(sy, sx)
         L = S / 2
@@ -588,7 +616,7 @@ def quadcopter(arm_span=0.45, prop_diameter=0.254, name="quadcopter") -> dict:
         b.joint(f"{n}_joint", "continuous", "base_link", n, (mx, my, 0.023 + mot_d * 1.5 + 0.006), axis=(0, 0, 1 if k % 2 == 0 else -1),
                 effort=0.2, velocity=900, actuator="velocity")
     b.sensor("imu", "imu", "base_link", (0, 0, 0.026))
-    b.sensor("fpv_camera", "camera", "base_link", (S * 0.17 + 0.011, 0, 0.03))
+    b.sensor("fpv_camera", "camera", "base_link", (S * 0.17 + 0.011, 0, 0.022))
     return b.done()
 
 
@@ -603,9 +631,12 @@ def pan_tilt(name="pan_tilt_camera") -> dict:
     b.joint("pan", "revolute", "base_link", "pan_link", (0, 0, 0.057), axis=(0, 0, 1), lower=-PI, upper=PI, effort=1.0, velocity=5)
     b.link("tilt_link", "pla")
     b.part("tilt_link", "plate", {"size": [0.055, 0.04], "thickness": 0.004, "holes_x": 0}, (0, 0, 0.015))
-    b.part("tilt_link", "camera", {}, (0, 0, 0.03), material="electronics")
+    b.part("tilt_link", "box", {"size": [0.003, 0.02, 0.026]}, (0.023, 0, 0.005), label="drive tab")
+    b.part("tilt_link", "box", {"size": [0.003, 0.02, 0.026]}, (-0.026, 0, 0.005), label="pivot tab")
+    b.part("tilt_link", "cylinder", {"radius": 0.003, "length": 0.008}, (-0.029, 0, 0), (0, PI / 2, 0), collision="none", label="pivot pin")
+    b.part("tilt_link", "camera", {}, (0, 0, 0.0295), material="electronics")
     b.joint("tilt", "revolute", "pan_link", "tilt_link", (0, 0, 0.043), axis=(1, 0, 0), lower=-1.2, upper=1.2, effort=1.0, velocity=5)
-    b.sensor("camera", "depth_camera", "tilt_link", (0.0135, 0, 0.03))
+    b.sensor("camera", "depth_camera", "tilt_link", (0.0135, 0, 0.0295))
     return size_actuators(b.done(), safety=2.0)
 
 

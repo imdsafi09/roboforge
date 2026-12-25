@@ -116,3 +116,68 @@ def test_offline_parser():
     assert parse_description("quadruped robot dog 60 cm body")[1]["body_length"] == pytest.approx(0.6)
     k, p = parse_description("6-axis arm with 1.2 m reach and 5 kg payload")
     assert k == "arm" and p["reach"] == pytest.approx(1.2) and p["payload"] == 5 and p["dof"] == 6
+
+
+def test_enclosure_corners_are_closed():
+    """The wall of a rounded shell is as thick at the corners as at the sides (the cavity once cut through them)."""
+    from roboforge.parts import b_enclosure
+    x, y, z, wall, r = 0.35, 0.3, 0.12, 0.003, 0.036
+    shell = b_enclosure({"size": [x, y, z], "wall": wall, "corner_radius": r})
+    a = 1000 * wall
+    r_in = 1000 * r - a
+    ring = lambda w, d, rr: w * d - (4 - math.pi) * rr * rr
+    X, Y, Z = 1000 * x, 1000 * y, 1000 * z
+    want = ring(X, Y, 1000 * r) * Z - ring(X - 2 * a, Y - 2 * a, r_in) * (Z - 2 * a)
+    assert shell.Volume() == pytest.approx(want, rel=1e-3)
+    assert len(shell.Shells()) == 2  # an outside and a sealed cavity
+
+
+def test_scara_shaft_and_tool_stay_attached():
+    """At full stroke the shaft is still inside the arm, and the suction cup touches the flange."""
+    from roboforge.geometry import link_mesh
+    model = normalize(templates.make("scara"))
+    link = {l["name"]: l for l in model["links"]}
+    joint = {j["name"]: j for j in model["joints"]}
+    span = lambda n: (link_mesh(link[n])[0][:, 2].min(), link_mesh(link[n])[0][:, 2].max())
+    assert span("quill")[1] + joint["joint3"]["limits"]["lower"] > span("arm2")[0]
+    assert joint["joint4"]["origin"]["xyz"][2] + span("tool")[1] == pytest.approx(span("quill")[0], abs=1e-3)
+
+
+def test_motor_sizing_covers_acceleration():
+    """A vertical axis carries no weight, so gravity alone would give it a motor too weak to turn the arm."""
+    rod = {"type": "box", "params": {"size": [1.0, 0.02, 0.02]}, "origin": {"xyz": [0.5, 0, 0]}}
+    m = normalize({"name": "t", "base": "fixed", "links": [{"name": "base", "parts": []}, {"name": "rod", "material": "steel", "parts": [rod]}],
+                   "joints": [{"name": "yaw", "type": "revolute", "parent": "base", "child": "rod", "axis": [0, 0, 1],
+                               "limits": {"lower": -1, "upper": 1, "effort": 0, "velocity": 2.0}, "actuator": {"kind": "position"}}]})
+    mass = 7850 * 1.0 * 0.02 * 0.02
+    inertia = mass * (1.0**2 + 0.02**2) / 12 + mass * 0.5**2
+    need = inertia * 2.0 / templates.SPIN_UP
+    got = templates.size_actuators(m)["joints"][0]["limits"]["effort"]
+    assert need <= got <= 1.6 * need  # rounded up to a catalogue value
+
+
+def _motions():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("motions", Path(__file__).parents[1] / "examples" / "motions.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.parametrize("kind", ["arm", "scara", "servo_arm", "gantry"])
+def test_motors_repeat_a_pick_and_place_cycle(kind):
+    """Strong enough motors are back at the same pose one cycle (6 s) later, and close to where they were sent."""
+    mod = _motions()
+    frames = mod.simulate(kind, seconds=12)["frames"]
+    want = mod.MOTIONS[kind](normalize(templates.make(kind)))(0.0)
+    for name, target in want.items():
+        assert frames[360]["q"][name] == pytest.approx(frames[180]["q"][name], abs=0.01)
+        assert frames[360]["q"][name] == pytest.approx(target, abs=0.05)
+
+
+def test_legged_examples_walk_upright():
+    mod = _motions()
+    for kind, metres in (("quadruped", 1.0), ("hexapod", 0.3)):
+        r = mod.simulate(kind, seconds=4)
+        assert r["distance"] > metres and r["tilt_deg"] < 10

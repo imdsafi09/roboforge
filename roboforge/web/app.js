@@ -760,7 +760,7 @@ function showFrame() {
 $("#sizeBtn").onclick = async () => {
   try {
     const r = await api("/api/size_actuators", { model: S.model, payload: parseFloat($("#payload").value) || 0, safety: 2 });
-    setModel(r.model); toast("Motor effort limits sized for worst-case gravity load ×2.");
+    setModel(r.model); toast("Motors sized for worst-case gravity load ×2, and to reach top speed in 0.25 s.");
   } catch (e) { toast(e.message, true, 6000); }
 };
 

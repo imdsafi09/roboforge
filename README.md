@@ -5,7 +5,62 @@ AI-assisted parametric CAD for robots. Give it a **photo, sketch or description*
 properties. You then edit it in a browser CAD editor, check it in MuJoCo, and export a simulation-ready
 **URDF, SDF (Gazebo Sim), MJCF (MuJoCo)** and **STEP** package.
 
-![The RoboForge editor with a differential-drive robot](https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/editor.jpg)
+![The RoboForge editor playing a joint-sweep simulation of the SCARA template](https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/motion/app.webp)
+
+## Robots in motion
+
+The built-in templates, simulated in MuJoCo with gravity, contacts and their own motor limits, and drawn in the
+RoboForge viewer. The motions come from [`examples/motions.py`](https://github.com/imdsafi09/roboforge/blob/main/examples/motions.py),
+which you can run and change. They are simple scripted movements without balance control.
+
+<table>
+<tr>
+<td align="center"><img src="https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/motion/arm.webp" width="380" alt="Industrial arm, pick-and-place path (animation)"><br>Industrial arm, pick-and-place path</td>
+<td align="center"><img src="https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/motion/servo_arm.webp" width="380" alt="Desktop servo arm, pick-and-place path (animation)"><br>Desktop servo arm, pick-and-place path</td>
+</tr>
+<tr>
+<td align="center"><img src="https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/motion/scara.webp" width="380" alt="SCARA, pick-and-place path (animation)"><br>SCARA, pick-and-place path</td>
+<td align="center"><img src="https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/motion/gantry.webp" width="380" alt="Cartesian gantry, pick-and-place path (animation)"><br>Cartesian gantry, pick-and-place path</td>
+</tr>
+<tr>
+<td align="center"><img src="https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/motion/quadruped.webp" width="380" alt="Quadruped, trotting (animation)"><br>Quadruped, trotting</td>
+<td align="center"><img src="https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/motion/hexapod.webp" width="380" alt="Hexapod, walking on three legs at a time (animation)"><br>Hexapod, walking on three legs at a time</td>
+</tr>
+<tr>
+<td align="center"><img src="https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/motion/humanoid.webp" width="380" alt="Humanoid, squatting (animation)"><br>Humanoid, squatting</td>
+<td align="center"><img src="https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/motion/diff_drive.webp" width="380" alt="Differential drive, S-curve (animation)"><br>Differential drive, S-curve</td>
+</tr>
+</table>
+
+## Built-in robot templates
+
+Pick one in the **Templates** tab, set its size and options, and edit it from there.
+
+<table>
+<tr>
+<td align="center"><img src="https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/robots/arm.jpg" width="270" alt="Industrial arm"><br><b>Industrial arm</b><br>3-7 joints, optional gripper</td>
+<td align="center"><img src="https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/robots/servo_arm.jpg" width="270" alt="Desktop servo arm"><br><b>Desktop servo arm</b><br>hobby servos, printed parts</td>
+<td align="center"><img src="https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/robots/scara.jpg" width="270" alt="SCARA"><br><b>SCARA</b><br>two joints and a Z shaft</td>
+</tr>
+<tr>
+<td align="center"><img src="https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/robots/gantry.jpg" width="270" alt="Cartesian gantry"><br><b>Cartesian gantry</b><br>X, Y and Z axes</td>
+<td align="center"><img src="https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/robots/diff_drive.jpg" width="270" alt="Differential-drive robot"><br><b>Differential-drive robot</b><br>LiDAR and camera</td>
+<td align="center"><img src="https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/robots/mecanum.jpg" width="270" alt="Mecanum platform"><br><b>Mecanum platform</b><br>four mecanum wheels</td>
+</tr>
+<tr>
+<td align="center"><img src="https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/robots/tracked_rover.jpg" width="270" alt="Tracked rover"><br><b>Tracked rover</b><br>two tracks</td>
+<td align="center"><img src="https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/robots/quadruped.jpg" width="270" alt="Quadruped"><br><b>Quadruped</b><br>12 joints</td>
+<td align="center"><img src="https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/robots/hexapod.jpg" width="270" alt="Hexapod"><br><b>Hexapod</b><br>18 joints</td>
+</tr>
+<tr>
+<td align="center"><img src="https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/robots/humanoid.jpg" width="270" alt="Humanoid"><br><b>Humanoid</b><br>20 joints</td>
+<td align="center"><img src="https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/robots/quadcopter.jpg" width="270" alt="Quadcopter drone"><br><b>Quadcopter drone</b><br>four propellers</td>
+<td align="center"><img src="https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/robots/pan_tilt.jpg" width="270" alt="Pan-tilt camera"><br><b>Pan-tilt camera</b><br>two servos</td>
+</tr>
+<tr>
+<td align="center"><img src="https://raw.githubusercontent.com/imdsafi09/roboforge/main/docs/robots/gripper.jpg" width="270" alt="Parallel gripper"><br><b>Parallel gripper</b><br>two mirrored fingers</td>
+</tr>
+</table>
 
 ## What it does
 
@@ -16,7 +71,7 @@ properties. You then edit it in a browser CAD editor, check it in MuJoCo, and ex
 | **Part library** | 45+ parametric parts: primitives; plates, T-slot extrusions (2020–4080), link bars, L/U brackets, tubes, bent frames, enclosures; involute spur gears, racks, GT2 pulleys, shafts, bearings, couplings, lead screws, linear rails and carriages; hobby and Dynamixel servos, DC gear motors, BLDC outrunners, NEMA steppers, robot joint actuators, linear actuators; wheels, mecanum and omni wheels, ball casters, tracks, propellers, feet; gripper fingers, suction cups; PCBs, batteries, LiDARs, cameras; custom extrusions and revolves. |
 | **Templates** | Industrial 3–7-DOF arms with gripper, desktop servo arm, SCARA, Cartesian gantry, differential drive, mecanum, tracked rover, quadruped, hexapod, humanoid, quadcopter, pan-tilt head, parallel gripper. |
 | **Editor** | Three.js viewport (shaded, edges, wireframe, X-ray), click to select, move/rotate gizmos with snapping, measure tool, model tree, parametric inspector for parts, links, joints and sensors, undo/redo, joint sliders, animation, reachable-workspace cloud, frames/joint-axes/COM/collision overlays, live URDF/SDF/MJCF code view. |
-| **Physics check** | MuJoCo: compiles the model, finds the worst-case gravity torque per joint over random poses and compares it with the motor rating, checks self-collision at rest, checks stability over 3 s (tipping, joint sag), and plays back "hold" or "joint sweep" simulations in the editor. **Auto-size motors** sets effort limits from worst-case load × safety factor. |
+| **Physics check** | MuJoCo: compiles the model, finds the worst-case gravity torque per joint over random poses and compares it with the motor rating, checks self-collision at rest, checks stability over 3 s (tipping, joint sag), and plays back "hold" or "joint sweep" simulations in the editor. **Auto-size motors** sets effort limits from the worst-case load × safety factor, and from the torque needed to reach top speed in 0.25 s. |
 | **Export** | A ROS 2 package `<name>_description`: URDF (with `ros2_control`, mimic joints, Gazebo sensor tags) + a relative-path URDF for PyBullet/Isaac Sim; SDF 1.9 model + world with joint controllers and sensors; MJCF with actuators, sensors, equality constraints and floor; per-part STL meshes; coloured STEP assembly (mm); GLB; STL; RViz and Gazebo launch files; controller YAML. |
 
 ## Status
